@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>學習計時 · 進度追蹤</title>
+  <meta name="description" content="個人學習計時、每日心得記錄與最快追回進度追蹤工具" />
+
+  <!-- iOS PWA 全螢幕與主畫面設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="學習計時" />
+  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 跨分頁計時中懸浮提示列（當離開首頁但計時器仍在運作時顯示） -->
+    <div id="floating-timer-bar" class="floating-timer-bar hidden" role="button" tabindex="0">
+      <div class="floating-timer-left">
+        <span class="pulse-dot" id="floating-timer-dot"></span>
+        <span id="floating-timer-project" class="floating-project-name">計時中</span>
+      </div>
+      <div class="floating-timer-right">
+        <span id="floating-timer-clock" class="tabular-nums">00:00:00</span>
+        <span class="floating-timer-chevron">返回計時 ›</span>
+      </div>
+    </div>
+
+    <!-- 主內容捲動區 -->
+    <main id="main-content" class="main-content">
+      <!-- 分頁 1：首頁（計時器 ＋ 落後警示 ＋ 項目總覽） -->
+      <section id="view-home" class="view active" aria-label="首頁">
+        <header class="page-header">
+          <div>
+            <p id="home-date-subtitle" class="page-subtitle"></p>
+            <h1 class="page-title">學習計時</h1>
+          </div>
+          <button id="btn-quick-manual" class="pill-action-btn" type="button">＋ 補錄</button>
+        </header>
+
+        <!-- 全局落後追進度警示橫幅 -->
+        <div id="global-alert-container"></div>
+
+        <!-- 計時器主卡片 -->
+        <div class="card timer-card" id="timer-card">
+          <div class="timer-project-row">
+            <label for="timer-project-select" class="sr-only">選擇學習項目</label>
+            <select id="timer-project-select" class="ios-select"></select>
+            <span id="timer-status-pill" class="timer-state-pill idle">準備就緒</span>
+          </div>
+
+          <!-- 子科目快選膠囊（僅於該項目有子科目時顯示） -->
+          <div id="timer-subject-row" class="subject-chips-row hidden"></div>
+
+          <div class="timer-display-wrap">
+            <div id="timer-clock" class="timer-clock tabular-nums">00:00:00</div>
+            <p id="timer-hint" class="timer-hint">鎖機或切換 App 仍會透過時間戳精確計時</p>
+          </div>
+
+          <div id="timer-controls" class="timer-controls"></div>
+        </div>
+
+        <!-- 項目列表標題 -->
+        <div class="section-header">
+          <h2 class="section-title">我的學習項目</h2>
+          <button id="btn-new-project" class="text-btn" type="button">＋ 新增項目</button>
+        </div>
+
+        <div id="projects-list" class="projects-list"></div>
+      </section>
+
+      <!-- 子頁面：單一項目詳情頁（點擊項目卡進入） -->
+      <section id="view-project-detail" class="view hidden" aria-label="項目詳情">
+        <header class="detail-nav-bar">
+          <button id="btn-detail-back" class="nav-back-btn" type="button">‹ 返回</button>
+          <div class="detail-nav-actions">
+            <button id="btn-detail-manual" class="text-btn" type="button">＋ 補錄</button>
+            <button id="btn-detail-edit-project" class="text-btn" type="button">編輯目標</button>
+          </div>
+        </header>
+
+        <div id="project-detail-header"></div>
+
+        <!-- 子科目學習時長分佈卡（僅於有子科目時顯示） -->
+        <div id="detail-subjects-card"></div>
+
+        <div class="section-header">
+          <h2 class="section-title">學習記錄與心得</h2>
+          <span id="detail-session-count" class="section-meta"></span>
+        </div>
+
+        <!-- 子科目篩選膠囊 -->
+        <div id="detail-subject-filter-chips" class="subject-chips-row hidden"></div>
+
+        <div class="search-box-wrap">
+          <input
+            type="search"
+            id="detail-search-input"
+            class="ios-search-input"
+            placeholder="搜尋學習心得內容或日期 (例：單字、2026-12)..."
+          />
+        </div>
+
+        <div id="detail-sessions-list" class="sessions-list"></div>
+      </section>
+
+      <!-- 分頁 2：霸王龍成長視覺化 -->
+      <section id="view-dino" class="view hidden" aria-label="恐龍成長">
+        <header class="page-header">
+          <div>
+            <p class="page-subtitle">每個項目專屬霸王龍養成</p>
+            <h1 class="page-title">恐龍成長</h1>
+          </div>
+          <button id="btn-dino-milestones" class="pill-action-btn" type="button">自訂進化時數</button>
+        </header>
+
+        <div class="filter-row">
+          <label for="dino-project-select" class="filter-label">選擇項目</label>
+          <select id="dino-project-select" class="ios-select compact"></select>
+        </div>
+
+        <div id="dino-stage-container"></div>
+        <div id="dino-subjects-container"></div>
+        <div id="dino-codex-container"></div>
+      </section>
+
+      <!-- 分頁 3：統計圖表與連續學習 Streak -->
+      <section id="view-stats" class="view hidden" aria-label="統計">
+        <header class="page-header">
+          <div>
+            <p class="page-subtitle">學習趨勢與毅力追蹤</p>
+            <h1 class="page-title">統計數據</h1>
+          </div>
+        </header>
+
+        <div class="filter-row">
+          <label for="stats-project-filter" class="filter-label">統計範圍</label>
+          <select id="stats-project-filter" class="ios-select compact"></select>
+        </div>
+
+        <div id="stats-kpi-grid" class="kpi-grid"></div>
+
+        <div class="card chart-card">
+          <div class="chart-card-header">
+            <div>
+              <h3 class="card-title">每日學習時長</h3>
+              <p id="chart-summary-subtitle" class="card-subtitle"></p>
+            </div>
+            <div class="segmented-control small" role="tablist">
+              <button type="button" class="seg-btn active" data-range="7">7 日</button>
+              <button type="button" class="seg-btn" data-range="30">30 日</button>
+            </div>
+          </div>
+
+          <div id="chart-selected-day-info" class="chart-day-tooltip">點擊柱條查看當日精確時長</div>
+          <div id="bar-chart-container" class="bar-chart-container"></div>
+        </div>
+      </section>
+
+      <!-- 分頁 3：設定、備份與加入主畫面指南 -->
+      <section id="view-settings" class="view hidden" aria-label="設定與備份">
+        <header class="page-header">
+          <div>
+            <p class="page-subtitle">個人化與資料安全</p>
+            <h1 class="page-title">設定與備份</h1>
+          </div>
+        </header>
+
+        <div class="card settings-card">
+          <h3 class="card-title">外觀模式</h3>
+          <p class="card-subtitle">預設自動跟隨 iPhone 系統淺色／深色外觀</p>
+          <div class="segmented-control mt-12" id="theme-segmented">
+            <button type="button" class="seg-btn active" data-theme="system">跟隨系統</button>
+            <button type="button" class="seg-btn" data-theme="light">淺色</button>
+            <button type="button" class="seg-btn" data-theme="dark">深色</button>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <h3 class="card-title">本機資料備份與還原</h3>
+          <p class="card-subtitle">
+            目前所有記錄儲存在本機瀏覽器。建議定期匯出 JSON 備份檔保存於 iCloud Drive 或「檔案」，防止清除瀏覽器快取導致資料遺失。
+          </p>
+          <div class="settings-btn-stack mt-12">
+            <button id="btn-export-backup" class="ios-btn primary" type="button">匯出 JSON 備份檔</button>
+            <label for="input-import-backup" class="ios-btn secondary file-label-btn">
+              匯入 JSON 備份檔還原
+            </label>
+            <input id="input-import-backup" type="file" accept="application/json,.json" class="hidden" />
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <h3 class="card-title">如何加到 iPhone 主畫面（像真 App 一樣用）</h3>
+          <ol class="guide-steps">
+            <li>用 iPhone 嘅 <strong>Safari</strong> 打開呢個網頁。</li>
+            <li>撳底部中間嘅<strong>「分享」按鈕</strong>（向上箭嘴方框圖示）。</li>
+            <li>向下滑動揀選<strong>「加入主畫面 (Add to Home Screen)」</strong>，再撳右上角「新增」。</li>
+            <li>之後由桌面圖示打開就會係<strong>全螢幕無網址列</strong>嘅原生 App 體驗！</li>
+          </ol>
+          <p class="storage-arch-note">
+            架構備註：資料存取已獨立封裝於 <code>StudyRepository</code>，日後隨時可無痛接駁 Supabase 等雲端同步服務。
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部 iOS 分頁導覽列 -->
+    <nav class="tab-bar" aria-label="主導覽">
+      <button type="button" class="tab-item active" data-tab="home">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="13" r="8"></circle>
+          <path d="M12 9v4l2.5 1.5"></path>
+          <path d="M9 2h6"></path>
+        </svg>
+        <span>計時與項目</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="dino">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3C8.5 3 6 8.5 6 13.5C6 17.8 8.7 21 12 21C15.3 21 18 17.8 18 13.5C18 8.5 15.5 3 12 3Z"></path>
+          <path d="M9.5 11.5L11.5 13.5L13.5 11L15 13"></path>
+        </svg>
+        <span>恐龍成長</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="stats">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 20V10"></path>
+          <path d="M10 20V4"></path>
+          <path d="M16 20v-7"></path>
+          <path d="M22 20H2"></path>
+        </svg>
+        <span>統計</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="settings">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"></path>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+        </svg>
+        <span>設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 彈出底部表單 1：新增 / 編輯學習項目 -->
+  <div id="modal-project" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <button type="button" class="text-btn muted" id="btn-close-project-modal">取消</button>
+        <h3 id="project-modal-title" class="sheet-title">新增學習項目</h3>
+        <button type="button" class="text-btn bold" id="btn-save-project">儲存</button>
+      </div>
+
+      <form id="form-project" class="sheet-body">
+        <input type="hidden" id="proj-id" />
+
+        <div class="form-group">
+          <label class="form-label" for="proj-name">項目名稱</label>
+          <input
+            id="proj-name"
+            type="text"
+            class="ios-input"
+            placeholder="例如：英文 IELTS、Python 課程、考牌溫習"
+            required
+            maxlength="40"
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">代表顏色</label>
+          <div id="proj-color-picker" class="color-picker-row"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">目標模式</label>
+          <div class="segmented-control" id="proj-mode-segmented">
+            <button type="button" class="seg-btn active" data-mode="deadline">總時數＋截止日</button>
+            <button type="button" class="seg-btn" data-mode="weekly">每週固定計劃</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-with-hint">
+            <label class="form-label">自訂星期一至日每日學習要求（小時）</label>
+            <span id="weekly-sum-badge" class="inline-badge">每週共 11 小時</span>
+          </div>
+
+          <!-- 快速套用平日／非工作日 -->
+          <div class="quick-preset-box">
+            <div class="preset-inputs">
+              <div class="preset-field">
+                <span>平日 (一至五)</span>
+                <input type="number" id="preset-weekday-hours" class="ios-input small" value="1" min="0" max="24" step="0.25" />
+              </div>
+              <div class="preset-field">
+                <span>非工作日 (六日)</span>
+                <input type="number" id="preset-weekend-hours" class="ios-input small" value="3" min="0" max="24" step="0.25" />
+              </div>
+              <button type="button" id="btn-apply-preset" class="pill-action-btn">套用</button>
+            </div>
+            <p class="form-help">套用後仍可單獨微調下面每一日（例如某日休息填 0，半小時填 0.5）</p>
+          </div>
+
+          <div id="daily-schedule-grid" class="daily-schedule-grid"></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="proj-start-date">開始計算日期</label>
+            <input id="proj-start-date" type="date" class="ios-input" required />
+          </div>
+          <div class="form-group" id="proj-deadline-group">
+            <label class="form-label" for="proj-deadline-date">目標截止日期</label>
+            <input id="proj-deadline-date" type="date" class="ios-input" />
+          </div>
+        </div>
+
+        <div class="form-group" id="proj-target-hours-group">
+          <div class="label-with-hint">
+            <label class="form-label" for="proj-target-hours">總目標時數（小時）</label>
+            <button type="button" id="btn-use-scheduled-sum" class="mini-link-btn">按期內作息自動計算</button>
+          </div>
+          <input
+            id="proj-target-hours"
+            type="number"
+            class="ios-input"
+            min="0.5"
+            max="10000"
+            step="0.5"
+            value="50"
+          />
+          <p id="proj-schedule-projection" class="form-help"></p>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">子科目分類（選填，例：數學、化學、物理、中文）</label>
+          <div class="subject-add-row">
+            <input
+              id="proj-subject-input"
+              type="text"
+              class="ios-input"
+              placeholder="輸入科目名稱後撳加入..."
+              maxlength="24"
+            />
+            <button type="button" id="btn-add-subject" class="pill-action-btn">＋加入</button>
+          </div>
+          <div id="proj-subjects-list" class="subject-editor-chips"></div>
+          <p class="form-help">有子科目嘅項目喺計時同補錄時可以揀科目，並自動統計各科時數同佔比</p>
+        </div>
+
+        <div id="proj-delete-zone" class="danger-zone hidden">
+          <button type="button" id="btn-delete-project" class="ios-btn danger-outline">刪除此項目及所屬記錄</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 彈出底部表單 2：結束計時寫心得 / 手動補錄 / 編輯記錄 -->
+  <div id="modal-session" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <button type="button" class="text-btn muted" id="btn-close-session-modal">取消</button>
+        <h3 id="session-modal-title" class="sheet-title">記錄學習心得</h3>
+        <button type="button" class="text-btn bold" id="btn-save-session">儲存</button>
+      </div>
+
+      <form id="form-session" class="sheet-body">
+        <input type="hidden" id="sess-id" />
+        <input type="hidden" id="sess-from-timer" value="0" />
+        <input type="hidden" id="sess-raw-seconds" value="0" />
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="sess-project">學習項目</label>
+            <select id="sess-project" class="ios-select"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sess-date">日期</label>
+            <input id="sess-date" type="date" class="ios-input" required />
+          </div>
+        </div>
+
+        <div class="form-group hidden" id="sess-subject-group">
+          <label class="form-label" for="sess-subject">所屬子科目（可選填）</label>
+          <select id="sess-subject" class="ios-select"></select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">學習時長（如忘記按停可直接修改）</label>
+          <div class="duration-inputs-row">
+            <div class="duration-field">
+              <input id="sess-hours" type="number" class="ios-input tabular-nums" min="0" max="24" step="1" value="0" />
+              <span>小時</span>
+            </div>
+            <div class="duration-field">
+              <input id="sess-minutes" type="number" class="ios-input tabular-nums" min="0" max="59" step="1" value="30" />
+              <span>分鐘</span>
+            </div>
+          </div>
+          <p id="sess-duration-note" class="form-help"></p>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="sess-note">學習內容與心得（可選填）</label>
+          <textarea
+            id="sess-note"
+            class="ios-textarea"
+            rows="4"
+            placeholder="簡單記低今日學咗咩章節、重點、或者下次要留意嘅地方..."
+          ></textarea>
+        </div>
+
+        <div id="sess-delete-zone" class="danger-zone hidden">
+          <button type="button" id="btn-delete-session" class="ios-btn danger-outline">刪除此筆學習記錄</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 彈出底部表單 3：自訂霸王龍進化時數門檻 -->
+  <div id="modal-dino-milestones" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <button type="button" class="text-btn muted" id="btn-close-dino-modal">取消</button>
+        <h3 class="sheet-title">自訂霸王龍進化門檻</h3>
+        <button type="button" class="text-btn bold" id="btn-save-dino-milestones">儲存</button>
+      </div>
+
+      <form id="form-dino-milestones" class="sheet-body">
+        <p id="dino-modal-project-name" class="card-subtitle" style="margin-bottom:14px"></p>
+
+        <div class="form-group">
+          <label class="form-label" for="dino-ms-hatch">🐣 破殼變幼龍（孵蛋所需小時，預設 20h）</label>
+          <input id="dino-ms-hatch" type="number" class="ios-input tabular-nums" min="1" max="5000" step="1" value="20" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dino-ms-teen">🦖 進化為少年霸王龍（累計小時，預設 50h）</label>
+          <input id="dino-ms-teen" type="number" class="ios-input tabular-nums" min="2" max="5000" step="1" value="50" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dino-ms-adult">🦕 進化為成年霸王龍（累計小時，預設 100h）</label>
+          <input id="dino-ms-adult" type="number" class="ios-input tabular-nums" min="3" max="5000" step="1" value="100" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dino-ms-king">👑 進化為究極霸王龍之王（累計小時，預設 200h）</label>
+          <input id="dino-ms-king" type="number" class="ios-input tabular-nums" min="4" max="10000" step="1" value="200" />
+        </div>
+
+        <button type="button" id="btn-reset-dino-milestones" class="ios-btn secondary" style="width:100%">
+          還原預設值（20 / 50 / 100 / 200 小時）
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 輕量提示 Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
